@@ -1,18 +1,145 @@
-import React, { useState, useEffect } from 'react';
-import { useAuth } from '../components/ProtectedRoute';
-import { LogOut, Clock, Database, Info, Copy, Check, ShieldAlert } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useAuth } from '../context/AuthContext';
+import { Search } from 'lucide-react';
+import { collection, getDocs, doc, setDoc, deleteDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+
+// Subcomponents
+import { DashboardHeader } from '../components/dashboard/DashboardHeader';
+import { FilterControls } from '../components/dashboard/FilterControls';
+import { EventCard } from '../components/dashboard/EventCard';
+import { SkeletonGrid } from '../components/dashboard/SkeletonGrid';
+
+interface Event {
+  id: string;
+  name: string;
+  description: string;
+  date: string;
+  location: string;
+  category: string;
+  imageUrl: string;
+  organizer: string;
+  price: string;
+}
+
+const DEFAULT_EVENTS: Event[] = [
+  {
+    id: 'evt-1',
+    name: 'Decentralized Tech Summit 2026',
+    description: 'Explore the future of Web3, edge computing, and decentralized AI protocols with industry leaders.',
+    date: 'Oct 12, 2026',
+    location: 'San Francisco, CA',
+    category: 'Tech',
+    imageUrl: 'https://images.unsplash.com/photo-1540575467063-178a50c2df87?auto=format&fit=crop&w=800&q=80',
+    organizer: 'NextGen Protocol Labs',
+    price: 'Free'
+  },
+  {
+    id: 'evt-2',
+    name: 'Midnight Symphony & Neon Lights',
+    description: 'An immersive fusion of live orchestral classical music and cutting-edge electronic beats under a laser sky.',
+    date: 'Nov 05, 2026',
+    location: 'Austin, TX',
+    category: 'Music',
+    imageUrl: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=800&q=80',
+    organizer: 'SoundWave Productions',
+    price: '$45'
+  },
+  {
+    id: 'evt-3',
+    name: 'Interstellar Modern Art Exhibit',
+    description: 'Walk through holographic canvases and space-inspired interactive installations by global digital artists.',
+    date: 'Dec 18, 2026',
+    location: 'New York, NY',
+    category: 'Art',
+    imageUrl: 'https://images.unsplash.com/photo-1531259683007-016a7b628fc3?auto=format&fit=crop&w=800&q=80',
+    organizer: 'Prism Digital Gallery',
+    price: '$20'
+  },
+  {
+    id: 'evt-4',
+    name: 'Silicon Valley Pitch & Venture Night',
+    description: 'Watch ten selected pre-seed startups pitch to top-tier general partners and angel networks.',
+    date: 'Sep 24, 2026',
+    location: 'Palo Alto, CA',
+    category: 'Business',
+    imageUrl: 'https://images.unsplash.com/photo-1515187029135-18ee286d815b?auto=format&fit=crop&w=800&q=80',
+    organizer: 'FounderClub Ventures',
+    price: 'Free'
+  },
+  {
+    id: 'evt-5',
+    name: 'Redwood Coastal Ultra Marathon',
+    description: 'Challenge yourself in a breathtaking 50K trail run through massive ancient redwood forests.',
+    date: 'Aug 15, 2026',
+    location: 'Eureka, CA',
+    category: 'Sports',
+    imageUrl: 'https://images.unsplash.com/photo-1452626038306-9aae5e071dd3?auto=format&fit=crop&w=800&q=80',
+    organizer: 'Wilderness Athletics',
+    price: '$75'
+  },
+  {
+    id: 'evt-6',
+    name: 'Artisan Food & Vintage Wine Fair',
+    description: 'Savor gourmet dishes from Michelin-starred chefs paired with premium organic vintages from local vineyards.',
+    date: 'Oct 03, 2026',
+    location: 'Napa Valley, CA',
+    category: 'Food',
+    imageUrl: 'https://images.unsplash.com/photo-1482049016688-2d3e1b311543?auto=format&fit=crop&w=800&q=80',
+    organizer: 'Epicurean Alliance',
+    price: '$60'
+  },
+  {
+    id: 'evt-7',
+    name: 'Interactive UI/UX Design Sprint',
+    description: 'Learn advanced design systems, component structures, and motion logic from industry veterans.',
+    date: 'Nov 19, 2026',
+    location: 'Seattle, WA',
+    category: 'Tech',
+    imageUrl: 'https://images.unsplash.com/photo-1531403009284-440f080d1e12?auto=format&fit=crop&w=800&q=80',
+    organizer: 'DesignCraft Collective',
+    price: 'Free'
+  },
+  {
+    id: 'evt-8',
+    name: 'Stand-Up Comedy & Improvisation Show',
+    description: 'Enjoy a night of hilarious live stand-up comedy and quick-witted crowd work by national headliners.',
+    date: 'Dec 02, 2026',
+    location: 'Chicago, IL',
+    category: 'Comedy',
+    imageUrl: 'https://images.unsplash.com/photo-1585699324551-f6c309eed262?auto=format&fit=crop&w=800&q=80',
+    organizer: 'LaughLine Comedy Club',
+    price: '$15'
+  }
+];
 
 export const Dashboard: React.FC = () => {
-  const { user, expiry, logout } = useAuth();
+  const { user, expiry, logout, isDemoMode } = useAuth();
+  
+  // State variables
+  const [events, setEvents] = useState<Event[]>([]);
+  const [fetchingEvents, setFetchingEvents] = useState<boolean>(true);
+  const [seeding, setSeeding] = useState<boolean>(false);
+  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [lastClickedId, setLastClickedId] = useState<string | null>(null);
   const [timeLeft, setTimeLeft] = useState<string>('');
-  const [copied, setCopied] = useState<boolean>(false);
-  const [rawStorage, setRawStorage] = useState<string>('{}');
+  
 
+  // Initialize and load data
+  useEffect(() => {
+    // Load last clicked ID from localStorage
+    const savedId = localStorage.getItem('last_clicked_event_id');
+    if (savedId) {
+      setLastClickedId(savedId);
+    }
+
+    fetchEventsFromFirestore();
+  }, []);
+
+  // Countdown timer for TTL Session
   useEffect(() => {
     const updateSessionStates = () => {
-      const raw = localStorage.getItem('auth_session');
-      setRawStorage(raw || '{}');
-
       if (!expiry) {
         setTimeLeft('00:00:00');
         return;
@@ -36,12 +163,56 @@ export const Dashboard: React.FC = () => {
     return () => clearInterval(interval);
   }, [expiry]);
 
-  const copyToClipboard = () => {
-    navigator.clipboard.writeText(rawStorage);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  // Fetch events from Firestore, or seed if empty
+  const fetchEventsFromFirestore = async (forceReseed: boolean = false) => {
+    setFetchingEvents(true);
+    try {
+      if (db) {
+        const eventsCol = collection(db, 'events');
+        const snapshot = await getDocs(eventsCol);
+        
+        if (snapshot.empty || forceReseed) {
+          // If database is empty or we force reset, seed the database
+          setSeeding(true);
+          
+          // Clear current collection items if we are forcing reseed
+          if (forceReseed && !snapshot.empty) {
+            for (const document of snapshot.docs) {
+              await deleteDoc(doc(db, 'events', document.id));
+            }
+          }
+
+          // Batch upload (Firestore setDoc)
+          for (const evt of DEFAULT_EVENTS) {
+            await setDoc(doc(db, 'events', evt.id), evt);
+          }
+          
+          // Refetch
+          const seededSnapshot = await getDocs(eventsCol);
+          const list = seededSnapshot.docs.map((doc) => doc.data() as Event);
+          setEvents(list);
+          setSeeding(false);
+        } else {
+          const list = snapshot.docs.map((doc) => doc.data() as Event);
+          // Sort to keep order
+          list.sort((a, b) => a.id.localeCompare(b.id));
+          setEvents(list);
+        }
+      } else {
+        // Fallback for Demo Mode if Firebase keys are missing/mocked
+        await new Promise((resolve) => setTimeout(resolve, 1200)); // Simulate networking
+        setEvents(DEFAULT_EVENTS);
+      }
+    } catch (error) {
+      console.error('Error fetching events from Firestore:', error);
+      // Fail-safe: load default list in UI
+      setEvents(DEFAULT_EVENTS);
+    } finally {
+      setFetchingEvents(false);
+    }
   };
 
+  // Reset session expiry utility
   const simulateExpiration = () => {
     const raw = localStorage.getItem('auth_session');
     if (raw) {
@@ -49,170 +220,93 @@ export const Dashboard: React.FC = () => {
         const session = JSON.parse(raw);
         session.expiry = Date.now() + 5000;
         localStorage.setItem('auth_session', JSON.stringify(session));
-        alert('Session expiry set to 5 seconds from now. Watch the countdown timer!');
+        alert('Session expiry set to 5 seconds from now. The countdown timer will expire and trigger auto-logout!');
       } catch (e) {
         console.error(e);
       }
     }
   };
 
+  // Set card last clicked
+  const handleCardClick = (id: string) => {
+    setLastClickedId(id);
+    localStorage.setItem('last_clicked_event_id', id);
+  };
+
+  // Filter events based on search query and selected category
+  const filteredEvents = useMemo(() => {
+    return events.filter((evt) => {
+      const matchesSearch = evt.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesCategory = selectedCategory === 'All' || evt.category === selectedCategory;
+      return matchesSearch && matchesCategory;
+    });
+  }, [events, searchQuery, selectedCategory]);
+
+  // Extract unique categories from events
+  const categories = useMemo(() => {
+    const cats = new Set(events.map((e) => e.category));
+    return ['All', ...Array.from(cats)].sort();
+  }, [events]);
+
   return (
-    <div className="relative min-h-screen bg-[#080711] text-slate-100 py-12 px-4 md:px-8 overflow-hidden">
-      <div className="absolute top-1/3 right-1/4 w-96 h-96 rounded-full bg-indigo-600/10 blur-[120px] animate-glow-1"></div>
-      <div className="absolute bottom-1/3 left-1/4 w-80 h-80 rounded-full bg-fuchsia-600/10 blur-[100px] animate-glow-2"></div>
-
-      <div className="max-w-6xl mx-auto relative z-10">
+    <div className="min-h-screen bg-[#0b0f19] text-slate-100 py-8 px-4 md:px-8 font-sans">
+      <div className="max-w-7xl mx-auto space-y-8">
         
-        <header className="flex justify-between items-center pb-8 border-b border-white/[0.06] mb-12">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
-              <Database className="w-6 h-6" />
-            </div>
-            <div>
-              <h2 className="text-xl font-bold tracking-tight text-white">Auth Console</h2>
-              <p className="text-xs text-slate-400">Admin Dashboard & Session Inspector</p>
-            </div>
+        {/* Header Block Component */}
+        <DashboardHeader
+          user={user}
+          timeLeft={timeLeft}
+          isDemoMode={isDemoMode}
+          logout={logout}
+        />
+
+        {/* Filter Controls Component */}
+        <FilterControls
+          searchQuery={searchQuery}
+          setSearchQuery={setSearchQuery}
+          onResetDB={() => fetchEventsFromFirestore(true)}
+          onSimulateExpiry={simulateExpiration}
+          seeding={seeding}
+          fetchingEvents={fetchingEvents}
+        />
+
+
+
+        {/* Event Cards Grid or Skeleton Loader */}
+        {fetchingEvents ? (
+          <SkeletonGrid count={8} />
+        ) : filteredEvents.length === 0 ? (
+          /* Empty State */
+          <div className="py-20 text-center rounded-2xl bg-white/[0.01] border border-white/[0.04]">
+            <Search className="w-12 h-12 text-slate-600 mx-auto mb-4" />
+            <h3 className="text-lg font-bold text-white">No events found</h3>
+            <p className="text-sm text-slate-500 mt-1 max-w-md mx-auto">
+              No matching events found for search "{searchQuery}" under category "{selectedCategory}". Try typing another name or clear filters.
+            </p>
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('All');
+              }}
+              className="mt-5 px-4 py-2 rounded-xl bg-white text-black text-xs font-bold hover:bg-slate-100 transition-all cursor-pointer"
+            >
+              Reset Search & Filters
+            </button>
           </div>
-          <button
-            onClick={logout}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 hover:border-red-500/30 text-red-400 text-sm font-semibold transition-all duration-200 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Logout</span>
-          </button>
-        </header>
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          
-          <div className="lg:col-span-2 space-y-8">
-            
-            <div className="p-8 rounded-2xl bg-white/[0.01] border border-white/[0.04] backdrop-blur-xl">
-              <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
-                <img
-                  src={user?.photoURL || 'https://api.dicebear.com/7.x/bottts/svg?seed=fallback'}
-                  alt={user?.name}
-                  className="w-20 h-20 rounded-full border-2 border-indigo-500/40 p-0.5 object-cover"
-                />
-                <div className="text-center sm:text-left space-y-2 flex-grow">
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    Active Session
-                  </span>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold text-white">{user?.name}</h1>
-                  <p className="text-slate-400 text-sm sm:text-base font-medium">{user?.email}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-white/[0.01] border border-white/[0.04] backdrop-blur-xl space-y-4">
-              <div className="flex justify-between items-center">
-                <div className="flex items-center gap-2">
-                  <Database className="w-5 h-5 text-indigo-400" />
-                  <h3 className="font-bold text-white">localStorage Inspector</h3>
-                </div>
-                <button
-                  onClick={copyToClipboard}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.03] border border-white/[0.06] hover:bg-white/[0.06] text-xs text-slate-300 transition-all cursor-pointer"
-                >
-                  {copied ? (
-                    <>
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                      <span className="text-emerald-400">Copied</span>
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy JSON</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div>
-                <p className="text-xs text-slate-400 mb-2">
-                  Key: <code className="text-indigo-400 font-semibold bg-indigo-500/10 px-1.5 py-0.5 rounded">auth_session</code>
-                </p>
-                <pre className="p-4 rounded-xl bg-slate-950/60 border border-white/[0.04] text-xs text-emerald-400 font-mono overflow-x-auto leading-relaxed shadow-inner">
-                  {JSON.stringify(JSON.parse(rawStorage), null, 2)}
-                </pre>
-              </div>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-white/[0.01] border border-white/[0.04] backdrop-blur-xl space-y-4">
-              <div className="flex items-center gap-2">
-                <Info className="w-5 h-5 text-indigo-400" />
-                <h3 className="font-bold text-white">What is TTL & Why does it exist?</h3>
-              </div>
-              <div className="text-sm text-slate-300 space-y-3 leading-relaxed text-left">
-                <p>
-                  <strong>TTL (Time To Live)</strong> is a mechanism that defines the exact lifespan of data. In web applications, it represents the duration before a user session token or caching object becomes invalid.
-                </p>
-                <p>
-                  <strong>Why it exists:</strong>
-                </p>
-                <ul className="list-disc pl-5 space-y-1.5 text-slate-400 text-xs sm:text-sm">
-                  <li><strong className="text-slate-300">Security Enhancement:</strong> Minimizes the window of opportunity for an attacker if local tokens are hijacked or if a user forgets to logout on a public computer.</li>
-                  <li><strong className="text-slate-300">Data Freshness:</strong> Ensures that stale profile changes, permission updates, or configuration values are automatically updated.</li>
-                  <li><strong className="text-slate-300">Resource Cleanup:</strong> Prevents browser cache and localStorage directories from ballooning with dead files and keys.</li>
-                </ul>
-              </div>
-            </div>
-
+        ) : (
+          /* Cards Grid composing EventCard components */
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+            {filteredEvents.map((evt) => (
+              <EventCard
+                key={evt.id}
+                event={evt}
+                isHighlighted={lastClickedId === evt.id}
+                onClick={() => handleCardClick(evt.id)}
+              />
+            ))}
           </div>
-
-          <div className="space-y-8">
-            
-            <div className="p-6 rounded-2xl bg-white/[0.01] border border-white/[0.04] backdrop-blur-xl flex flex-col justify-between">
-              <div className="space-y-4">
-                <div className="flex items-center gap-2">
-                  <Clock className="w-5 h-5 text-indigo-400" />
-                  <h3 className="font-bold text-white">Session Lifespan</h3>
-                </div>
-                
-                <div className="py-6 text-center">
-                  <div className="text-xs text-slate-500 uppercase tracking-widest font-semibold mb-1">Time Remaining</div>
-                  <div className="text-2xl sm:text-3xl font-black font-mono text-indigo-400 tracking-tight select-none">
-                    {timeLeft}
-                  </div>
-                  <div className="mt-3 text-[11px] text-slate-500">
-                    TTL set to: 24 Hours from authentication
-                  </div>
-                </div>
-
-                <div className="border-t border-white/[0.04] pt-4">
-                  <div className="flex justify-between items-center text-xs">
-                    <span className="text-slate-400">Current Time:</span>
-                    <span className="font-mono text-slate-300">{new Date().toLocaleTimeString()}</span>
-                  </div>
-                  <div className="flex justify-between items-center text-xs mt-2">
-                    <span className="text-slate-400">Expiry Time:</span>
-                    <span className="font-mono text-slate-300">
-                      {expiry ? new Date(expiry).toLocaleTimeString() : 'N/A'}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="p-6 rounded-2xl bg-white/[0.01] border border-white/[0.04] backdrop-blur-xl space-y-4">
-              <div className="flex items-center gap-2">
-                <ShieldAlert className="w-5 h-5 text-amber-500" />
-                <h3 className="font-bold text-white">Evaluation Utilities</h3>
-              </div>
-              <p className="text-xs text-slate-400 leading-normal text-left">
-                Testing a 24-hour expiration manually is difficult. Click below to shorten your remaining session time to just <strong>5 seconds</strong> to test the auto-logout flow immediately.
-              </p>
-              <button
-                onClick={simulateExpiration}
-                className="w-full py-2.5 px-4 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 hover:border-amber-500/30 text-amber-400 text-xs font-semibold tracking-wide transition-all duration-200 cursor-pointer"
-              >
-                Simulate Expiry (5s TTL)
-              </button>
-            </div>
-
-          </div>
-
-        </div>
-
+        )}
+        
       </div>
     </div>
   );

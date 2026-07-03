@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useAuth } from '../components/ProtectedRoute';
+import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, AlertCircle, RefreshCw } from 'lucide-react';
 
@@ -30,17 +30,14 @@ export const Login: React.FC = () => {
   };
 
   return (
-    <div className="relative min-h-screen w-full flex items-center justify-center bg-[#080711] px-4 overflow-hidden">
-      <div className="absolute top-1/4 left-1/4 -translate-x-1/2 -translate-y-1/2 w-72 h-72 rounded-full bg-indigo-600/20 blur-[100px] animate-glow-1"></div>
-      <div className="absolute bottom-1/4 right-1/4 translate-x-1/2 translate-y-1/2 w-80 h-80 rounded-full bg-fuchsia-600/15 blur-[120px] animate-glow-2"></div>
-
-      <div className="relative z-10 w-full max-w-md p-8 rounded-2xl bg-white/[0.02] border border-white/[0.06] shadow-2xl backdrop-blur-xl transition-all duration-300 hover:border-indigo-500/30 hover:shadow-indigo-500/5">
+    <div className="min-h-screen w-full flex items-center justify-center bg-[#090b11] px-4">
+      <div className="w-full max-w-md p-8 rounded-2xl bg-slate-900/40 border border-white/[0.06] shadow-xl transition-all duration-300 hover:border-indigo-500/20">
         
         <div className="flex flex-col items-center text-center mb-8">
-          <div className="mb-4 p-3 rounded-2xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-400">
+          <div className="mb-4 p-3 rounded-2xl bg-slate-800 border border-white/[0.08] text-indigo-400">
             <ShieldCheck className="w-8 h-8" />
           </div>
-          <h1 className="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-extrabold tracking-tight text-white">
             Interview Assignment
           </h1>
           
